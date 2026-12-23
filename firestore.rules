@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owned(uid) {
+      return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true;
+    }
+    function clientValid(d) {
+      return d.keys().hasOnly(['name','email','phone','address','createdAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.email is string && d.email.size() <= 150
+        && d.phone is string && d.phone.size() <= 50
+        && d.address is string && d.address.size() <= 500
+        && d.createdAt is string;
+    }
+    function quoteValid(d) {
+      return d.keys().hasOnly(['clientId','number','title','date','validUntil','status','items','discount','taxRate','paid','notes'])
+        && d.clientId is string && d.number is string && d.title is string && d.title.size() <= 100
+        && d.date is string && d.validUntil is string
+        && d.status in ['Draft','Sent','Accepted','Declined']
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+        && d.discount is number && d.discount >= 0
+        && d.taxRate is number && d.taxRate >= 0 && d.taxRate <= 100
+        && d.paid is number && d.paid >= 0
+        && d.notes is string && d.notes.size() <= 1000;
+    }
+    match /users/{uid}/clients/{clientId} {
+      allow read, delete: if owned(uid);
+      allow create, update: if owned(uid) && clientValid(request.resource.data);
+    }
+    match /users/{uid}/quotes/{quoteId} {
+      allow read, delete: if owned(uid);
+      allow create, update: if owned(uid) && quoteValid(request.resource.data)
+        && exists(/databases/$(database)/documents/users/$(uid)/clients/$(request.resource.data.clientId));
+    }
+    match /users/{uid}/settings/business {
+      allow read: if owned(uid);
+      allow create, update: if owned(uid)
+        && request.resource.data.keys().hasOnly(['business','email','address'])
+        && request.resource.data.business is string && request.resource.data.business.size() <= 100
+        && request.resource.data.email is string && request.resource.data.email.size() <= 150
+        && request.resource.data.address is string && request.resource.data.address.size() <= 500;
+    }
+  }
+}
